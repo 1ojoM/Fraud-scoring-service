@@ -1,0 +1,10 @@
+.idea/
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+.env
+.env.*
+/data/
+*.joblib
+/sample_transaction.csv
