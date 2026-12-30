@@ -5,7 +5,7 @@ import joblib
 from pathlib import Path
 
 def create_prod_app():
-    model_path = Path(__file__).resolve().parent / "fraud_model.joblib"
+    model_path = Path(__file__).resolve().parent / "fraud_pipeline.joblib"
     saved = joblib.load(model_path)
     return create_app(saved["model"], saved["threshold"])
 
@@ -18,7 +18,7 @@ def create_app(model, threshold):
         return {"status": "ok"}
 
     @app.post("/predict")
-    def predict(features: dict [str,float]):
+    def predict(features: dict [str,float| str]):
 
         expected = list(model.feature_names_in_)
         missing = sorted(set(expected) - set(features))
