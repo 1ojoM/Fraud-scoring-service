@@ -5,6 +5,5 @@ __pycache__/
 .DS_Store
 .env
 .env.*
-/data/
 *.joblib
 /sample_transaction.csv
