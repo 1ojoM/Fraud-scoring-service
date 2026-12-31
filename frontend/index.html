@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fraud Scoring Service</title>
+<style>
+:root { --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --title: 40px; --heading: 20px; --text: 15px; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f5f5; color: #171717; font: 400 var(--text)/1.5 var(--font); }
+header { background: white; border-bottom: 1px solid #ddd; }
+nav { max-width: 1120px; margin: auto; padding: 20px 24px; }
+main { max-width: 1120px; margin: 48px auto; padding: 0 24px; }
+h1 { font-size: var(--title); font-weight: 700; letter-spacing: -1px; margin: 0 0 32px; }
+h2, .brand { font-size: var(--heading); font-weight: 600; }
+h2 { margin: 0 0 18px; }
+.grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: start; }
+.card { background: white; padding: 28px; border: 1px solid #ddd; border-radius: 14px; }
+.metrics { margin-bottom: 24px; }
+.metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.metric { padding: 12px 16px; border: 1px solid #ddd; border-radius: 8px; }
+.metric span { display: block; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.controls { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+input, button { font: inherit; border-radius: 8px; padding: 10px 12px; }
+input { min-width: 0; width: 100%; border: 1px solid #bbb; }
+button { border: 1px solid #bbb; background: white; color: #171717; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+#analyze { width: 100%; margin-top: 16px; background: #171717; color: white; border: 0; padding: 13px; }
+.table-wrap { max-height: 360px; overflow: auto; margin: 20px 0; border: 1px solid #ddd; border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 9px 12px; border-bottom: 1px solid #ededed; overflow-wrap: anywhere; }
+td:last-child { text-align: right; }
+.score { margin-top: 8px; font-variant-numeric: tabular-nums; }
+.track { height: 12px; background: #e8e8e8; border-radius: 8px; margin: 18px 0 26px; overflow: hidden; }
+#fill { height: 100%; width: 0; background: #333; transition: width .25s; }
+.row { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0; border-top: 1px solid #ddd; }
+#message, #count, #metrics-message { color: #555; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+    :root { --title: 32px; }
+    .grid { grid-template-columns: 1fr; }
+    main { margin-top: 28px; }
+    .card { padding: 20px; }
+    .controls { flex-wrap: wrap; }
+    .metrics-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header><nav><div class="brand">Fraud Scoring Service</div></nav></header>
+<main>
+<h1>Transaction Analysis</h1>
+
+<section class="card metrics">
+    <h2>Model Performance — Test Set</h2>
+    <div class="metrics-grid">
+        <div class="metric">F1 Score<span id="f1">—</span></div>
+        <div class="metric">Precision<span id="precision">—</span></div>
+        <div class="metric">Recall<span id="recall">—</span></div>
+    </div>
+    <p id="metrics-message" hidden></p>
+</section>
+
+<div class="grid">
+<section class="card">
+<h2>Transaction data</h2>
+<label for="index">Transaction index</label>
+<div class="controls">
+    <button id="prev">Previous</button>
+    <input type="number" id="index" min="0" step="1" value="0">
+    <button id="load">Load</button>
+    <button id="next">Next</button>
+</div>
+<div id="count">Loading dataset...</div>
+<div class="table-wrap"><table><tbody id="features"></tbody></table></div>
+<button id="analyze" disabled>Analyze transaction</button>
+</section>
+
+<section class="card" aria-live="polite">
+<h2>Prediction result</h2>
+<div>Fraud score</div>
+<div class="score" id="score">—</div>
+<div class="track"><div id="fill"></div></div>
+<div class="row"><span>Decision</span><span id="decision">Awaiting analysis</span></div>
+<div class="row"><span>Actual class</span><span id="actual">—</span></div>
+<p id="message">Select a transaction and run analysis.</p>
+</section>
+</div>
+</main>
+<script>
+const index = document.getElementById("index");
+const count = document.getElementById("count");
+const features = document.getElementById("features");
+const analyze = document.getElementById("analyze");
+const score = document.getElementById("score");
+const fill = document.getElementById("fill");
+const decision = document.getElementById("decision");
+const actual = document.getElementById("actual");
+const message = document.getElementById("message");
+const prev = document.getElementById("prev");
+const next = document.getElementById("next");
+const load = document.getElementById("load");
+
+let selected = null;
+let currentIndex = 0;
+let total = 0;
+let busy = false;
+
+function updateControls() {
+    load.disabled = busy;
+    index.disabled = busy;
+    prev.disabled = busy || !selected || currentIndex === 0;
+    next.disabled = busy || !selected || currentIndex >= total - 1;
+    analyze.disabled = busy || !selected;
+}
+
+function resetResult() {
+    score.textContent = "—";
+    fill.style.width = "0%";
+    decision.textContent = "Awaiting analysis";
+    actual.textContent = "—";
+    message.textContent = "Select a transaction and run analysis.";
+}
+
+async function loadMetrics() {
+    try {
+        const response = await fetch("/metrics");
+        if (!response.ok) throw new Error("Unable to load metrics");
+        const data = await response.json();
+        for (const key of ["f1", "precision", "recall"]) {
+            document.getElementById(key).textContent = data[key].toFixed(4);
+        }
+    } catch (error) {
+        const info = document.getElementById("metrics-message");
+        info.hidden = false;
+        info.textContent = error.message;
+    }
+}
+
+async function loadTransaction(value) {
+    if (busy) return;
+    if (!Number.isInteger(value) || value < 0) {
+        message.textContent = "Enter a valid transaction index.";
+        return;
+    }
+    busy = true;
+    selected = null;
+    features.replaceChildren();
+    resetResult();
+    updateControls();
+
+    try {
+        const response = await fetch("/transactions/" + value);
+        const data = await response.json();
+        if (!response.ok) throw new Error(JSON.stringify(data.detail ?? data));
+
+        selected = data;
+        currentIndex = value;
+        total = data.total;
+        index.value = value;
+        index.max = total - 1;
+        count.textContent = (value + 1) + " of " + total.toLocaleString() + " transactions";
+
+        for (const [key, value] of Object.entries(data.features)) {
+            const tr = document.createElement("tr");
+            const name = document.createElement("td");
+            const cell = document.createElement("td");
+            name.textContent = key.replaceAll("_", " ");
+            cell.textContent = String(value);
+            tr.append(name, cell);
+            features.append(tr);
+        }
+    } catch (error) {
+        count.textContent = "Unable to load transaction.";
+        message.textContent = error.message;
+    } finally {
+        busy = false;
+        updateControls();
+    }
+}
+
+load.addEventListener("click", () => loadTransaction(index.valueAsNumber));
+prev.addEventListener("click", () => loadTransaction(currentIndex - 1));
+next.addEventListener("click", () => loadTransaction(currentIndex + 1));
+
+analyze.addEventListener("click", async () => {
+    if (!selected || busy) return;
+    busy = true;
+    updateControls();
+    resetResult();
+    decision.textContent = "Analyzing...";
+
+    try {
+        const response = await fetch("/predict", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(selected.features)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(JSON.stringify(data.detail ?? data));
+        score.textContent = (data.fraud_score * 100).toFixed(1) + "%";
+        fill.style.width = (data.fraud_score * 100) + "%";
+        decision.textContent = data.flagged ? "Flagged for review" : "Not flagged";
+        actual.textContent = selected.actual_class === 1 ? "Fraud" : "Legitimate";
+        message.textContent = "Analysis complete.";
+    } catch (error) {
+        decision.textContent = "Error";
+        message.textContent = error.message;
+    } finally {
+        busy = false;
+        updateControls();
+    }
+});
+
+loadMetrics();
+loadTransaction(0);
+</script>
+</body>
+</html>

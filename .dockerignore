@@ -1,0 +1,11 @@
+.git/
+.idea/
+.venv/
+.pytest_cache/
+__pycache__/
+data/
+*.ipynb
+fraud_model.joblib
+sample_transaction.csv
+sample_raw_transaction.json
+.env*
