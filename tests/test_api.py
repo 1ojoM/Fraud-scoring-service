@@ -34,5 +34,23 @@ def test_predict_missing_features(): # required features test
     assert body["detail"]["Missing features"]
     assert "fraud_score" not in body
 
+def test_get_transaction():
+    client = TestClient(app)
+    response = client.get("/transactions/0")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["actual_class"] in (0,1)
+    assert "is_fraud" not in data["features"]
+    assert data["total"] > 0
+
+def test_metrics():
+    client = TestClient(app)
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    data = response.json()
+    for metric in ("f1", "precision", "recall"):
+        assert 0 <= data[metric] <= 1
+
+
 
 
